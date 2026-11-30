@@ -44,6 +44,35 @@ test("Amil: aceita matrícula colada ao final do nome", () => {
   assert.equal(r.pessoas[0].nome, "ANA TESTE");
 });
 
+test("Amil: soma cobranças e estornos em várias linhas sem recontar beneficiários", () => {
+  const texto = AMIL
+    .replace("469,46 1.199,94", "469,46")
+    .replace("099000002 DEPENDENTE", [
+      "099000001 ANA TESTE 1234567890 01234567890 AMIL S380 PJ T 37 15/09/2026 Devol. Troca Plano Retroativo - 09/2026 600,00-",
+      "099000002 DEPENDENTE",
+    ].join("\n"))
+    .replace("099000003 FILHO", [
+      "099000001 ANA TESTE 1234567890 01234567890 AMIL S450 PJ T 37 15/09/2026 Cobr. Troca Plano Retroativo - 09/2026 500,00 1.099,94",
+      "099000003 FILHO",
+    ].join("\n"))
+    .replace("Total Contrato 3 Titulares: 1 Dependentes: 2 Agregados: 0 Patrocinadores: 0 Valor: 1.199,94",
+      "Total Contrato Valor: 999,94\n4 Titulares: 2 Dependentes: 2 Agregados: 0 Patrocinadores: 0")
+    .replace("Total Geral 1.199,94", [
+      "099000004 TITULAR TESTE 4444444444 33333333333 AMIL S380 PJ T 39 15/09/2026 Devolução Exclusão Retroativa - 09/2026 100,00- 100,00-",
+      "Total Geral 999,94",
+    ].join("\n"));
+
+  const r = C.parseBoletoPdfText(texto);
+  assert.equal(r.qtd_segurados, 4);
+  assert.deepEqual(r.pessoas.map(p => p.valor), [1099.94, -100]);
+  assert.equal(r.total_familias, r.valor_boleto);
+  assert.equal(C.validarEntrada({ ...r, segurados: r.pessoas }).ok, true);
+  assert.equal(C.validarEntrada({ ...r, seguradora: "Bradesco", segurados: r.pessoas }).ok, false);
+  assert.throws(() => C.parseBoletoAmil(texto.replace(/^.*Devol\. Troca.*\n/m, "")), /total de uma família/i);
+  assert.throws(() => C.parseBoletoAmil(texto.replace("4 Titulares: 2", "5 Titulares: 2")), /quantidade/i);
+  assert.throws(() => C.parseBoletoAmil(texto.replace("Total Contrato Valor: 999,94", "Total Contrato Valor: 998,94")), /total do contrato/i);
+});
+
 test("Amil: rejeita páginas faltando ou família sem titular", () => {
   assert.throws(() => C.parseBoletoAmil(AMIL.replace(/^099000003.*\n/m, "")), /total de uma família/i);
   assert.throws(() => C.parseBoletoAmil(AMIL.replace(/^099000001.*\n/m, "")), /sem titular/i);

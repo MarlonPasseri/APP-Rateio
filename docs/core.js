@@ -415,24 +415,35 @@
     const fiscal = limpo.match(/N\.\s*Fiscal\s+(\d+)/i);
     const vencimento = limpo.match(/Vencimento\s+(\d{2}\/\d{2}\/\d{4})/i);
     const total = limpo.match(/Total Geral\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
-    const quantidade = limpo.match(/Total Contrato\s+(\d+)\s+Titulares:\s*(\d+)/i);
+    const quantidade = limpo.match(/Total Contrato(?:\s+Valor:\s*[\d.]+,\d{2})?\s+(\d+)\s+Titulares:\s*(\d+)/i);
+    const totalContrato = limpo.match(/Total Contrato\s+Valor:\s*([\d.]+,\d{2})/i);
+    const valorAmil = (valor) => toFloat(valor.replace(/^(.+)-$/, "-$1"));
     const familias = new Map();
-    let beneficiarios = 0;
+    const beneficiarios = new Set();
     for (const linha of limpo.split("\n")) {
       // Matrícula funcional liga titular e dependentes; pode ter zeros iniciais omitidos.
-      const r = linha.trim().match(/^(\d{9})\s+(.+?)\s*(\d{1,11})\s+(\d{11})\s+AMIL\s+.+?\s+([TDA])\s+\d{1,3}\s+.*?Mens\.\s+(?:Titular|Depend\.|Agregado)\s+.*?\s+([\d.]+,\d{2})(?:\s+([\d.]+,\d{2}))?$/i);
+      const r = linha.trim().match(/^(\d{9})\s+(.+?)\s*(\d{1,11})\s+(\d{11})\s+AMIL\s+.+?\s+([TDA])\s+\d{1,3}\s+.*?\s+(-?[\d.]+,\d{2}-?)(?:\s+(-?[\d.]+,\d{2}-?))?$/i);
       if (!r) continue;
       const chave = r[3].padStart(11, "0");
-      const familia = familias.get(chave) || { nome: "", cpf: "", soma: 0, total: null };
-      familia.soma += toFloat(r[6]);
+      const familia = familias.get(chave) || { titular: "", nome: "", cpf: "", soma: 0, total: null };
+      familia.soma += valorAmil(r[6]);
       if (r[5].toUpperCase() === "T") {
-        if (familia.nome) throw new Error("A Amil contém titulares duplicados na mesma matrícula. Confira o relatório.");
+        if (familia.titular && (familia.titular !== r[1] || familia.cpf !== r[4])) {
+          throw new Error("A Amil contém titulares duplicados na mesma matrícula. Confira o relatório.");
+        }
+        familia.titular = r[1];
         familia.nome = r[2].trim();
         familia.cpf = r[4];
-        familia.total = r[7] ? toFloat(r[7]) : null;
+        if (r[7]) {
+          const totalFamilia = valorAmil(r[7]);
+          if (familia.total !== null && familia.total !== totalFamilia) {
+            throw new Error("A Amil contém totais diferentes para a mesma família. Confira o relatório.");
+          }
+          familia.total = totalFamilia;
+        }
       }
       familias.set(chave, familia);
-      beneficiarios++;
+      beneficiarios.add(r[1]);
     }
     const pessoas = [...familias.values()].map((f) => {
       if (!f.nome) throw new Error("Há dependentes Amil sem titular identificado. Importe o relatório completo.");
@@ -444,16 +455,19 @@
     if (!competencia || !total || !fiscal || !pessoas.length) {
       throw new Error("O relatório Amil foi reconhecido, mas faltam competência, nota fiscal, total ou titulares.");
     }
-    if (quantidade && (beneficiarios !== +quantidade[1] || pessoas.length !== +quantidade[2])) {
+    if (quantidade && (beneficiarios.size !== +quantidade[1] || pessoas.length !== +quantidade[2])) {
       throw new Error("A quantidade de beneficiários Amil lidos difere do relatório. Importe todas as páginas.");
     }
     const totalFamilias = round(pessoas.reduce((s, p) => s + p.valor, 0), 2);
+    if (totalContrato && totalFamilias !== toFloat(totalContrato[1])) {
+      throw new Error("A soma das famílias Amil difere do total do contrato. Confira se o relatório está completo.");
+    }
     return {
       seguradora: "Amil", codigo_boleto: fiscal[1], contrato: contrato?.[1] || "",
       empresa: contrato?.[2]?.trim() || "", competencia_inicio: competencia[1], competencia_fim: "",
       mes: mesKey(competencia[1]), vencimento: vencimento?.[1] || "",
       valor_boleto: toFloat(total[1]), pessoas, total_familias: totalFamilias,
-      total_geral_relatorio: toFloat(total[1]), qtd_segurados: beneficiarios,
+      total_geral_relatorio: toFloat(total[1]), qtd_segurados: beneficiarios.size,
     };
   }
 
@@ -530,7 +544,7 @@
 
   // ---- Validação de entrada (independente da UI) ----
   // Checagem comum a qualquer lista de pessoas com valor (segurados/funcionários).
-  function _checarLista(lista, rotulo) {
+  function _checarLista(lista, rotulo, permiteCredito = false) {
     const erros = [];
     const itens = Array.isArray(lista) ? lista : [];
     if (!itens.length) erros.push(`Adicione ao menos um ${rotulo}.`);
@@ -540,7 +554,7 @@
     for (const s of itens) {
       const v = toFloat(s.valor);
       soma += v;
-      if (v < 0) erros.push(`Valor negativo informado para "${s.nome || rotulo}".`);
+      if (v < 0 && !permiteCredito) erros.push(`Valor negativo informado para "${s.nome || rotulo}".`);
       const chave = String(s.id || "").trim() || norm(s.nome || "");
       if (chave) {
         if (chaves.has(chave)) dups.add(s.nome || chave);
@@ -560,7 +574,7 @@
     if (!d.codigo_boleto || !String(d.codigo_boleto).trim()) erros.push("Informe o código do boleto.");
     const vb = Number(d.valor_boleto);
     if (!isFinite(vb) || vb <= 0) erros.push("O valor do boleto deve ser maior que zero.");
-    erros.push(..._checarLista(d.segurados, "segurado"));
+    erros.push(..._checarLista(d.segurados, "segurado", norm(d.seguradora) === "amil"));
     return { ok: erros.length === 0, erros };
   }
 
