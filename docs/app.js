@@ -810,12 +810,14 @@ function setFieldState(id, invalido, mensagem, exibir) {
 
 function atualizarValidacao(exibir = false) {
   const pessoas = lerSegurados();
+  const permiteCredito = TIPO === "saude" && C.permiteCreditoPlanoSaude($("#seguradora").value);
   let temNegativo = false;
   document.querySelectorAll(".seg-row").forEach((row) => {
     row.querySelectorAll(".seg-valor, .seg-vr, .seg-va").forEach((input) => {
-      const negativo = parseNum(input.value) < 0;
-      input.setAttribute("aria-invalid", String(negativo));
-      temNegativo ||= negativo;
+      const invalido = parseNum(input.value) < 0
+        && !(permiteCredito && input.classList.contains("seg-valor"));
+      input.setAttribute("aria-invalid", String(invalido));
+      temNegativo ||= invalido;
     });
   });
   const mesInvalido = !MES_ATUAL;
