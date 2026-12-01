@@ -566,6 +566,10 @@
     return erros;
   }
 
+  function permiteCreditoPlanoSaude(seguradora) {
+    return norm(seguradora) === "amil";
+  }
+
   function validarEntrada(d) {
     if (!d || typeof d !== "object") return { ok: false, erros: ["Dados de entrada ausentes."] };
     const erros = [];
@@ -574,7 +578,7 @@
     if (!d.codigo_boleto || !String(d.codigo_boleto).trim()) erros.push("Informe o código do boleto.");
     const vb = Number(d.valor_boleto);
     if (!isFinite(vb) || vb <= 0) erros.push("O valor do boleto deve ser maior que zero.");
-    erros.push(..._checarLista(d.segurados, "segurado", norm(d.seguradora) === "amil"));
+    erros.push(..._checarLista(d.segurados, "segurado", permiteCreditoPlanoSaude(d.seguradora)));
     return { ok: erros.length === 0, erros };
   }
 
@@ -1300,7 +1304,7 @@
     parseBoletoSulAmerica, parseBoletoBradesco, parseBoletoAmil, parseBoletoPdfText, combinarBoletos,
     lerPedidoAlimentacao, lerControleAlimentacao, lerArquivoAlimentacao, juntarPedido, casarNome,
     fornecedorBonito,
-    validarEntrada, validarFerias, validarAlimentacao,
+    permiteCreditoPlanoSaude, validarEntrada, validarFerias, validarAlimentacao,
     calcularPlanoSaude, calcularFerias, calcularAlimentacao,
     prepararExport, montarWorkbook,
   };
